@@ -13,12 +13,14 @@ export class MarkdownPreviewController {
 
     this.callbacks = callbacks;
     this.plainText = '';
+    this.totalLines = 1;
     this.suppressScrollSyncUntil = 0;
     this._renderTimer = null;
     this._mermaidRenderSeq = 0;
     this._selectionTimer = null;
     this._lastMarkdown = null;
     this._lastSettingsKey = null;
+    this._pendingSyncLineGetter = null;
 
     this.bindEvents();
   }
@@ -75,7 +77,7 @@ export class MarkdownPreviewController {
         scrollFrame = requestAnimationFrame(() => {
           scrollFrame = null;
           if (Date.now() < this.suppressScrollSyncUntil) return;
-          const line = this.computeTopSourceLine();
+          const line = this.computeTopSourceLine(this.totalLines);
           if (line != null) this.callbacks.onScrollLineChange?.(line);
         });
       },
@@ -101,8 +103,25 @@ export class MarkdownPreviewController {
     });
   }
 
+  setTotalLines(totalLines) {
+    if (Number.isFinite(totalLines) && totalLines >= 1) {
+      this.totalLines = Math.floor(totalLines);
+    }
+  }
+
+  resetScroll() {
+    this.suppressScrollSyncUntil = Date.now() + 260;
+    this.scroller.scrollTop = 0;
+  }
+
   update(markdown, settings, options = {}) {
-    const { resolveImageSrc = null, immediate = false } = options;
+    const { resolveImageSrc = null, immediate = false, totalLines = null, getSyncLine = null } = options;
+    if (Number.isFinite(totalLines) && totalLines >= 1) {
+      this.totalLines = Math.floor(totalLines);
+    }
+    if (getSyncLine) {
+      this._pendingSyncLineGetter = getSyncLine;
+    }
     const tokens = resolveAppearanceTokens(settings);
     this.applyAppearance(tokens);
 
@@ -160,10 +179,6 @@ export class MarkdownPreviewController {
   }
 
   async renderNow(markdown, settings, tokens, resolveImageSrc) {
-    const prevRatio =
-      this.scroller.scrollTop /
-      Math.max(this.scroller.scrollHeight - this.scroller.clientHeight, 1);
-
     const html = renderMarkdown(markdown, {
       preserveSoftBreaks: settings.preservePreviewSoftBreaks,
       allowRawHTML: settings.allowRawHTML,
@@ -224,67 +239,105 @@ export class MarkdownPreviewController {
       } catch (_) {}
     }
 
-    // Restore approximate scroll position gently when document height changed
-    if (Number.isFinite(prevRatio) && prevRatio > 0 && this.scroller.scrollTop === 0) {
-      this.suppressScrollSyncUntil = Date.now() + 180;
-      this.scroller.scrollTop =
-        prevRatio * Math.max(this.scroller.scrollHeight - this.scroller.clientHeight, 0);
+    // Re-align preview to editor's active visible line if an edit triggered this render
+    const syncGetter = this._pendingSyncLineGetter;
+    this._pendingSyncLineGetter = null;
+    if (syncGetter) {
+      const targetLine = syncGetter();
+      if (Number.isFinite(targetLine)) {
+        this.syncToSourceLine(targetLine, this.totalLines);
+      }
     }
   }
 
-  collectSourceAnchors() {
+  collectSourceAnchors(totalLines = this.totalLines) {
     const scrollerRect = this.scroller.getBoundingClientRect();
     const scrollTop = this.scroller.scrollTop;
-    return Array.from(this.bodyEl.querySelectorAll('[data-source-line]'))
+    const raw = Array.from(this.bodyEl.querySelectorAll('[data-source-line]'))
       .map((el) => ({
-        el,
         line: Number(el.dataset.sourceLine || 0),
         top: el.getBoundingClientRect().top - scrollerRect.top + scrollTop,
       }))
-      .filter((a) => a.line > 0)
-      .sort((a, b) => a.line - b.line);
+      .filter((a) => a.line > 0 && Number.isFinite(a.top))
+      .sort((a, b) => a.line - b.line || a.top - b.top);
+
+    // Deduplicate same source line (e.g. <ul> and its first <li>) and enforce monotonic top
+    const anchors = [];
+    for (const item of raw) {
+      const last = anchors[anchors.length - 1];
+      if (last && last.line === item.line) continue;
+      const monoTop = last ? Math.max(item.top, last.top) : Math.max(item.top, 0);
+      anchors.push({ line: item.line, top: monoTop });
+    }
+
+    const effectiveTotal = Math.max(
+      Number(totalLines) || 1,
+      anchors.length ? anchors[anchors.length - 1].line : 1
+    );
+    const totalHeight = Math.max(this.scroller.scrollHeight, 1);
+
+    if (!anchors.length || anchors[0].line > 1) {
+      anchors.unshift({ line: 1, top: 0 });
+    }
+    anchors.push({ line: effectiveTotal + 1, top: totalHeight });
+    return anchors;
   }
 
-  syncToSourceLine(targetLine) {
+  syncToSourceLine(targetLine, totalLines = this.totalLines) {
+    if (Number.isFinite(totalLines) && totalLines >= 1) {
+      this.totalLines = Math.floor(totalLines);
+    }
     const line = Number(targetLine || 1);
-    const anchors = this.collectSourceAnchors();
-    if (!anchors.length) return;
-    this.suppressScrollSyncUntil = Date.now() + 240;
+    const maxScroll = Math.max(this.scroller.scrollHeight - this.scroller.clientHeight, 0);
+    this.suppressScrollSyncUntil = Date.now() + 260;
 
-    if (line <= anchors[0].line) {
+    if (line <= 1.01) {
       this.scroller.scrollTop = 0;
       return;
     }
+    if (line >= this.totalLines + 0.95) {
+      this.scroller.scrollTop = maxScroll;
+      return;
+    }
+
+    const anchors = this.collectSourceAnchors(this.totalLines);
+    if (anchors.length < 2) return;
 
     let prev = anchors[0];
-    let next = null;
-    for (const item of anchors) {
-      if (item.line <= line) prev = item;
-      else {
-        next = item;
+    let next = anchors[anchors.length - 1];
+    for (let i = 0; i < anchors.length; i++) {
+      if (anchors[i].line <= line) {
+        prev = anchors[i];
+      } else {
+        next = anchors[i];
         break;
       }
     }
 
     let targetY = prev.top;
     if (next && next.line > prev.line) {
-      const frac = (line - prev.line) / (next.line - prev.line);
+      const frac = Math.min(Math.max((line - prev.line) / (next.line - prev.line), 0), 1);
       targetY = prev.top + (next.top - prev.top) * frac;
     }
-    const maxScroll = Math.max(this.scroller.scrollHeight - this.scroller.clientHeight, 0);
-    this.scroller.scrollTop = Math.max(0, Math.min(targetY - 18, maxScroll));
+    this.scroller.scrollTop = Math.max(0, Math.min(targetY - 14, maxScroll));
   }
 
-  computeTopSourceLine() {
-    const anchors = this.collectSourceAnchors();
-    if (!anchors.length) return null;
-    const currentY = this.scroller.scrollTop + 18;
+  computeTopSourceLine(totalLines = this.totalLines) {
+    const maxScroll = Math.max(this.scroller.scrollHeight - this.scroller.clientHeight, 0);
+    if (this.scroller.scrollTop <= 1) return 1;
+    if (maxScroll > 0 && this.scroller.scrollTop >= maxScroll - 1) return this.totalLines + 1;
+
+    const anchors = this.collectSourceAnchors(totalLines);
+    if (anchors.length < 2) return null;
+
+    const currentY = this.scroller.scrollTop + 14;
     let prev = anchors[0];
-    let next = null;
-    for (const item of anchors) {
-      if (item.top <= currentY) prev = item;
-      else {
-        next = item;
+    let next = anchors[anchors.length - 1];
+    for (let i = 0; i < anchors.length; i++) {
+      if (anchors[i].top <= currentY) {
+        prev = anchors[i];
+      } else {
+        next = anchors[i];
         break;
       }
     }

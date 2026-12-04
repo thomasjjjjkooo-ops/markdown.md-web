@@ -178,13 +178,19 @@ export class MarkdownEditorController {
     });
     ta.addEventListener('drop', (e) => this.handleDrop(e));
 
+    let scrollSyncFrame = null;
     ta.addEventListener(
       'scroll',
       () => {
         this.syncScrollPositions();
         if (Date.now() < this.suppressScrollSyncUntil) return;
-        const visibleLine = this.computeTopVisibleLine();
-        this.callbacks.onVisibleLineChange?.(visibleLine);
+        if (scrollSyncFrame) return;
+        scrollSyncFrame = requestAnimationFrame(() => {
+          scrollSyncFrame = null;
+          if (Date.now() < this.suppressScrollSyncUntil) return;
+          const visibleLine = this.computeTopVisibleLine();
+          this.callbacks.onVisibleLineChange?.(visibleLine, this.getTotalLines());
+        });
       },
       { passive: true }
     );
@@ -415,10 +421,19 @@ export class MarkdownEditorController {
     const edLines = this.backdropEl.children;
     const gutterLines = this.gutterEl.children;
     const count = Math.min(edLines.length, gutterLines.length);
+    if (count === 0) return;
+    // Batch DOM reads before writes to avoid layout thrashing on large files
+    const heights = new Array(count);
     for (let i = 0; i < count; i++) {
-      const h = edLines[i].getBoundingClientRect().height;
+      heights[i] = edLines[i].offsetHeight;
+    }
+    for (let i = 0; i < count; i++) {
+      const h = heights[i];
       if (h > 0) {
-        gutterLines[i].style.height = `${h}px`;
+        const next = `${h}px`;
+        if (gutterLines[i].style.height !== next) {
+          gutterLines[i].style.height = next;
+        }
       }
     }
   }
@@ -426,8 +441,16 @@ export class MarkdownEditorController {
   updateActiveLineHighlight() {
     const pos = lineAndColumn(this.textarea.value, this.textarea.selectionStart);
     if (pos.line !== this._activeLine) {
+      const prevLine = this._activeLine;
       this._activeLine = pos.line;
-      this.syncVisuals();
+      const prevEd = this.backdropEl.children[prevLine - 1];
+      const nextEd = this.backdropEl.children[pos.line - 1];
+      if (prevEd) prevEd.classList.remove('ed-line-active');
+      if (nextEd) nextEd.classList.add('ed-line-active');
+      const prevGutter = this.gutterEl.children[prevLine - 1];
+      const nextGutter = this.gutterEl.children[pos.line - 1];
+      if (prevGutter) prevGutter.classList.remove('active');
+      if (nextGutter) nextGutter.classList.add('active');
     }
   }
 
@@ -461,48 +484,157 @@ export class MarkdownEditorController {
     return (parseFloat(cs.fontSize) || 15) * 1.65;
   }
 
-  computeTopVisibleLine() {
+  getTotalLines() {
+    return Math.max(this.backdropEl.children.length || this.textarea.value.split('\n').length, 1);
+  }
+
+  getLineMetrics(lineNumber) {
+    const children = this.backdropEl.children;
+    if (children.length > 0) {
+      const idx = Math.min(Math.max(Math.floor(lineNumber) - 1, 0), children.length - 1);
+      const el = children[idx];
+      if (el && el.offsetHeight > 0) {
+        return { top: el.offsetTop, height: el.offsetHeight };
+      }
+    }
     const lh = this.getLineHeightPx();
     const padTop = parseFloat(getComputedStyle(this.textarea).paddingTop) || 18;
-    const offset = Math.max(0, this.textarea.scrollTop - padTop + 10);
-    return 1 + offset / lh;
+    return { top: (Math.max(lineNumber, 1) - 1) * lh + padTop, height: lh };
+  }
+
+  getCaretMetrics(charIndex) {
+    const text = this.textarea.value;
+    const safeIdx = Math.min(Math.max(charIndex, 0), text.length);
+    const pos = lineAndColumn(text, safeIdx);
+    const lineMetrics = this.getLineMetrics(pos.line);
+    const lh = this.getLineHeightPx();
+
+    // Estimate visual row inside a soft-wrapped logical line
+    const lineStart = text.lastIndexOf('\n', safeIdx - 1) + 1;
+    const nextBreak = text.indexOf('\n', safeIdx);
+    const lineEnd = nextBreak === -1 ? text.length : nextBreak;
+    const lineLen = Math.max(lineEnd - lineStart, 1);
+    const extraHeight = Math.max(0, lineMetrics.height - lh);
+    const intraFrac = extraHeight > 1 ? Math.min(Math.max((safeIdx - lineStart) / lineLen, 0), 1) : 0;
+
+    return {
+      line: pos.line,
+      top: lineMetrics.top + extraHeight * intraFrac,
+      lineTop: lineMetrics.top,
+      lineHeight: lineMetrics.height,
+      rowHeight: lh,
+    };
+  }
+
+  computeTopVisibleLine() {
+    const ta = this.textarea;
+    const children = this.backdropEl.children;
+    const count = children.length;
+    if (count === 0) {
+      const lh = this.getLineHeightPx();
+      const padTop = parseFloat(getComputedStyle(ta).paddingTop) || 18;
+      return 1 + Math.max(0, ta.scrollTop - padTop + 10) / lh;
+    }
+
+    const maxScroll = Math.max(ta.scrollHeight - ta.clientHeight, 0);
+    if (ta.scrollTop <= 1) return 1;
+    if (maxScroll > 0 && ta.scrollTop >= maxScroll - 1) return count + 1;
+
+    // Binary search over actual wrapped .ed-line offsetTop/offsetHeight (O(log N))
+    const probeY = ta.scrollTop + 14;
+    let lo = 0;
+    let hi = count - 1;
+    let matchIdx = 0;
+
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const el = children[mid];
+      const top = el.offsetTop;
+      const bottom = top + Math.max(el.offsetHeight, 1);
+      if (probeY < top) {
+        hi = mid - 1;
+      } else if (probeY >= bottom) {
+        matchIdx = mid;
+        lo = mid + 1;
+      } else {
+        matchIdx = mid;
+        break;
+      }
+    }
+
+    const el = children[matchIdx];
+    const h = Math.max(el.offsetHeight, 1);
+    const frac = Math.min(Math.max((probeY - el.offsetTop) / h, 0), 0.99);
+    return matchIdx + 1 + frac;
   }
 
   scrollToLine(line) {
     if (!Number.isFinite(line) || line < 1) return;
-    const lh = this.getLineHeightPx();
-    const padTop = parseFloat(getComputedStyle(this.textarea).paddingTop) || 18;
-    const targetY = Math.max(0, (line - 1) * lh + padTop - 12);
-    this.suppressScrollSyncUntil = Date.now() + 240;
-    this.textarea.scrollTop = targetY;
+    const ta = this.textarea;
+    const maxScroll = Math.max(ta.scrollHeight - ta.clientHeight, 0);
+    const totalLines = this.getTotalLines();
+
+    let targetY;
+    if (line <= 1.01) {
+      targetY = 0;
+    } else if (line >= totalLines + 0.95) {
+      targetY = maxScroll;
+    } else {
+      const wholeLine = Math.min(Math.max(Math.floor(line), 1), totalLines);
+      const frac = Math.min(Math.max(line - wholeLine, 0), 1);
+      const metrics = this.getLineMetrics(wholeLine);
+      targetY = Math.min(Math.max(metrics.top + metrics.height * frac - 14, 0), maxScroll);
+    }
+
+    this.suppressScrollSyncUntil = Date.now() + 260;
+    ta.scrollTop = targetY;
     this.syncScrollPositions();
+  }
+
+  scrollToCaretPosition(charIndex, { anchorRatio = 0.35, syncPreview = true } = {}) {
+    const ta = this.textarea;
+    const maxScroll = Math.max(ta.scrollHeight - ta.clientHeight, 0);
+    const caret = this.getCaretMetrics(charIndex);
+    const ratio = this.settings.typewriterScrollingEnabled ? 0.5 : anchorRatio;
+    const targetY = Math.min(
+      Math.max(caret.top - ta.clientHeight * ratio + caret.rowHeight * 0.5, 0),
+      maxScroll
+    );
+
+    this.suppressScrollSyncUntil = Date.now() + 280;
+    ta.scrollTop = targetY;
+    this.syncScrollPositions();
+
+    // Re-assert on next frame in case the browser queued a native scroll after focus/execCommand
+    requestAnimationFrame(() => {
+      this.suppressScrollSyncUntil = Date.now() + 200;
+      ta.scrollTop = targetY;
+      this.syncScrollPositions();
+      if (syncPreview) {
+        this.callbacks.onVisibleLineChange?.(this.computeTopVisibleLine(), this.getTotalLines(), { force: true });
+      }
+    });
+
+    if (syncPreview) {
+      this.callbacks.onVisibleLineChange?.(this.computeTopVisibleLine(), this.getTotalLines(), { force: true });
+    }
+    return targetY;
   }
 
   revealRange(start, end = start, shouldFocus = true) {
     const len = this.textarea.value.length;
     const s = Math.min(Math.max(start, 0), len);
     const e = Math.min(Math.max(end, s), len);
+    if (shouldFocus) this.textarea.focus({ preventScroll: true });
     this.textarea.setSelectionRange(s, e);
-    if (shouldFocus) this.textarea.focus();
-
-    const pos = lineAndColumn(this.textarea.value, s);
-    const lh = this.getLineHeightPx();
-    const targetY = Math.max(0, (pos.line - 1) * lh - this.textarea.clientHeight * 0.32);
-    this.suppressScrollSyncUntil = Date.now() + 240;
-    this.textarea.scrollTop = targetY;
     this.syncVisuals();
+    this.scrollToCaretPosition(s, { anchorRatio: 0.32, syncPreview: true });
     this.emitSelection();
   }
 
   centerCaretIfTypewriter() {
     if (!this.settings.typewriterScrollingEnabled) return;
-    const pos = lineAndColumn(this.textarea.value, this.textarea.selectionStart);
-    const lh = this.getLineHeightPx();
-    const padTop = parseFloat(getComputedStyle(this.textarea).paddingTop) || 18;
-    const caretY = (pos.line - 1) * lh + padTop;
-    const targetY = Math.max(0, caretY - this.textarea.clientHeight / 2 + lh / 2);
-    this.textarea.scrollTop = targetY;
-    this.syncScrollPositions();
+    this.scrollToCaretPosition(this.textarea.selectionStart, { anchorRatio: 0.5, syncPreview: false });
   }
 
   setTemporaryHighlight(range) {
@@ -518,7 +650,13 @@ export class MarkdownEditorController {
 
   replaceRange(start, end, replacement, newSelStart, newSelEnd = newSelStart) {
     const ta = this.textarea;
-    ta.focus();
+    const prevScrollTop = ta.scrollTop;
+    const beforeMetrics = this.getCaretMetrics(start);
+    const viewTop = prevScrollTop + 20;
+    const viewBottom = prevScrollTop + ta.clientHeight - 28;
+    const wasOutOfView = beforeMetrics.top < viewTop || beforeMetrics.top + beforeMetrics.rowHeight > viewBottom;
+
+    ta.focus({ preventScroll: true });
     ta.setSelectionRange(start, end);
     // Try execCommand('insertText') first to preserve native browser Undo/Redo stack!
     let inserted = false;
@@ -533,6 +671,25 @@ export class MarkdownEditorController {
     }
     ta.setSelectionRange(newSelStart, newSelEnd);
     this.syncVisuals();
+
+    const afterMetrics = this.getCaretMetrics(newSelStart);
+    const nowOutOfView =
+      afterMetrics.top < prevScrollTop + 20 ||
+      afterMetrics.top + afterMetrics.rowHeight > prevScrollTop + ta.clientHeight - 28;
+
+    if (wasOutOfView || nowOutOfView || this.settings.typewriterScrollingEnabled) {
+      this.scrollToCaretPosition(newSelStart, { anchorRatio: 0.35, syncPreview: true });
+    } else {
+      // Keep exact scroll position without unwanted browser jump after execCommand
+      this.suppressScrollSyncUntil = Date.now() + 200;
+      ta.scrollTop = prevScrollTop;
+      this.syncScrollPositions();
+      requestAnimationFrame(() => {
+        ta.scrollTop = prevScrollTop;
+        this.syncScrollPositions();
+      });
+    }
+
     this.emitChange();
     this.emitSelection();
   }

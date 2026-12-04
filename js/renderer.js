@@ -87,11 +87,10 @@ function protectCodeSegments(markdown) {
     if (activeFence) {
       fenceBuf.push(raw);
       if (isClosingFence(line, activeFence.char, activeFence.length)) {
-        // Keep same number of newlines so source line numbers stay exact!
         const blockText = fenceBuf.join('\n');
         const tok = store.store(blockText, true);
-        const padNewlines = '\n'.repeat(fenceBuf.length - 1);
-        outLines.push(tok + padNewlines);
+        // Do NOT pad newlines here: restore() re-inserts blockText (with its original newlines) before parseBlocks!
+        outLines.push(tok);
         activeFence = null;
         fenceBuf = [];
       }
@@ -109,7 +108,7 @@ function protectCodeSegments(markdown) {
   }
   if (activeFence && fenceBuf.length) {
     const tok = store.store(fenceBuf.join('\n'), true);
-    outLines.push(tok + '\n'.repeat(fenceBuf.length - 1));
+    outLines.push(tok);
   }
 
   return {

@@ -184,3 +184,34 @@ test('Themes, fuzzy search, export HTML, and Gemini SSE parser', () => {
   });
   assert.match(prompt, /<selection>\nhello\n<\/selection>/);
 });
+
+test('MarkdownRenderer: exact data-source-line after front matter, fenced code blocks, and display math', () => {
+  const lines = [
+    '---',                 // 1
+    'title: Sync Test',    // 2
+    '---',                 // 3
+    '',                    // 4
+    '# Heading 1',         // 5
+    '',                    // 6
+    '```js',               // 7
+    'const a = 1;',        // 8
+    'const b = 2;',        // 9
+    'const c = 3;',        // 10
+    '```',                 // 11
+    '',                    // 12
+    '## After Code',       // 13
+    '',                    // 14
+    '$$',                  // 15
+    'x = 1',               // 16
+    'y = 2',               // 17
+    '$$',                  // 18
+    '',                    // 19
+    '### After Math',      // 20
+  ];
+  const html = renderMarkdown(lines.join('\n'), { includeSourceLines: true });
+  assert.match(html, /<h1 data-source-line="5">Heading 1<\/h1>/);
+  assert.match(html, /<pre data-source-line="7">/);
+  assert.match(html, /<h2 data-source-line="13">After Code<\/h2>/);
+  assert.match(html, /<div data-source-line="15" class="math math-display"/);
+  assert.match(html, /<h3 data-source-line="20">After Math<\/h3>/);
+});

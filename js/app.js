@@ -117,9 +117,9 @@ class MarkdownWebApp {
       {
         onTextChange: (newText) => this.handleEditorTextChange(newText),
         onSelectionChange: (status) => this.handleEditorSelectionChange(status),
-        onVisibleLineChange: (line) => {
+        onVisibleLineChange: (line, totalLines) => {
           if (this.settings.scrollSyncEnabled && this.settings.editorPaneMode === PANE_MODE.SPLIT) {
-            this.preview.syncToSourceLine(line);
+            this.preview.syncToSourceLine(line, totalLines);
           }
         },
         onSaveImageAsset: async (blob, filename, folder) => {
@@ -276,6 +276,7 @@ class MarkdownWebApp {
     const text = active ? active.content : '';
     this.welcomeDismissed = text.trim().length > 0;
     this.editor.setValue(text, false);
+    this.preview.resetScroll();
     this.updatePreview(immediatePreview);
     this.renderOutlineSidebar();
     this.renderWorkspaceSidebar();
@@ -288,7 +289,7 @@ class MarkdownWebApp {
   handleEditorTextChange(newText) {
     this.workspace.updateActiveContent(newText);
     if (newText.trim().length > 0) this.welcomeDismissed = true;
-    this.updatePreview(false);
+    this.updatePreview(false, { syncAfterRender: true });
     this.renderOutlineSidebar();
     this.renderStatusBar();
     this.renderWelcomeCard();
@@ -318,10 +319,16 @@ class MarkdownWebApp {
     }
   }
 
-  updatePreview(immediate = false) {
+  updatePreview(immediate = false, { syncAfterRender = false } = {}) {
+    const shouldSync =
+      syncAfterRender &&
+      this.settings.scrollSyncEnabled &&
+      this.settings.editorPaneMode === PANE_MODE.SPLIT;
     this.preview.update(this.editor.getValue(), this.settings, {
       resolveImageSrc: (src) => this.workspace.resolveImageSrc(src),
       immediate,
+      totalLines: this.editor.getTotalLines(),
+      getSyncLine: shouldSync ? () => this.editor.computeTopVisibleLine() : null,
     });
   }
 
