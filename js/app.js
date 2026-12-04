@@ -70,6 +70,7 @@ class MarkdownWebApp {
     this.workspace = new WorkspaceStore();
     this.ribbonTab = 'home';
     this.fileFilter = '';
+    this.showsWorkspaceSidebar = true;
     this.isFocusMode = false;
     this.paneModeBeforeFocus = PANE_MODE.SPLIT;
     this.welcomeDismissed = false;
@@ -258,7 +259,7 @@ class MarkdownWebApp {
     this.els.simpleToolbar.hidden = this.isFocusMode || isFunctional;
     this.els.functionalRibbon.hidden = this.isFocusMode || !isFunctional;
     this.els.outlineSidebar.hidden = this.isFocusMode || isFunctional || !this.settings.showsOutline;
-    this.els.workspaceSidebar.hidden = this.isFocusMode || !isFunctional;
+    this.els.workspaceSidebar.hidden = this.isFocusMode || !isFunctional || !this.showsWorkspaceSidebar;
     this.els.tabBar.hidden = this.isFocusMode || !isFunctional || this.workspace.openTabIds.length === 0;
     this.els.statusBar.hidden = this.isFocusMode;
     this.els.exitFocusBtn.hidden = !this.isFocusMode;
@@ -395,12 +396,12 @@ class MarkdownWebApp {
 
       <div class="spacer"></div>
 
-      <button type="button" class="tb-btn" data-act="switch-functional" title="${escapeHTML(t('functionalMode', lang))}">${ICONS.workspace}<span>${escapeHTML(t('functionalMode', lang))}</span></button>
+      <button type="button" class="tb-btn tb-btn-mode tb-btn-keep-label" data-act="switch-functional" title="${escapeHTML(t('functionalMode', lang))}">${ICONS.workspace}<span>${escapeHTML(t('functionalMode', lang))}</span></button>
       <button type="button" class="tb-btn${this.settings.scrollSyncEnabled ? ' active' : ''}" data-act="toggle-scroll-sync" title="${escapeHTML(t('syncScrolling', lang))}">${ICONS.sync}</button>
       <button type="button" class="tb-btn" data-act="theme-menu" title="${escapeHTML(t('theme', lang))}">${ICONS.palette}</button>
       <button type="button" class="tb-btn" data-act="focus-mode" title="${escapeHTML(t('focusMode', lang))}">${ICONS.focus}</button>
       <button type="button" class="tb-btn" data-act="front-matter" title="Front Matter (⇧⌘,)">${ICONS.frontMatter}</button>
-      <button type="button" class="tb-btn" data-act="export-menu" title="${escapeHTML(t('export', lang))}">${ICONS.export}<span>${escapeHTML(t('export', lang))}</span></button>
+      <button type="button" class="tb-btn tb-btn-keep-label" data-act="export-menu" title="${escapeHTML(t('export', lang))}">${ICONS.export}<span>${escapeHTML(t('export', lang))}</span></button>
       <button type="button" class="tb-btn" data-act="settings" title="${escapeHTML(t('settings', lang))} (⌘,)">${ICONS.settings}</button>
 
       <div class="segmented" role="group" aria-label="Pane mode">
@@ -420,6 +421,11 @@ class MarkdownWebApp {
       this.updateSettings({ showsOutline: !this.settings.showsOutline })
     );
     el.querySelector('[data-act="table-editor"]')?.addEventListener('click', () => this.openTableEditor());
+    el.querySelector('[data-act="toggle-ws-sidebar"]')?.addEventListener('click', () => {
+      this.showsWorkspaceSidebar = !this.showsWorkspaceSidebar;
+      this.applyAppearanceAndLayout();
+      this.renderFunctionalRibbon();
+    });
     el.querySelector('[data-act="find"]')?.addEventListener('click', () => this.editor.openFindBar());
     el.querySelector('[data-act="command-palette"]')?.addEventListener('click', () => this.openPalette('commands'));
     el.querySelector('[data-act="gemini"]')?.addEventListener('click', () => this.openGemini());
@@ -571,6 +577,7 @@ class MarkdownWebApp {
           <img src="./favicon.png" alt="" />
           <span>markdown.md</span>
         </span>
+        <button type="button" class="tb-btn${this.showsWorkspaceSidebar ? ' active' : ''}" data-act="toggle-ws-sidebar" title="${escapeHTML(t('documents', lang))}">${ICONS.sidebar}</button>
         <div class="segmented">
           <button type="button" data-rtab="home" class="${this.ribbonTab === 'home' ? 'active' : ''}">${escapeHTML(t('home', lang))}</button>
           <button type="button" data-rtab="insert" class="${this.ribbonTab === 'insert' ? 'active' : ''}">${escapeHTML(t('insert', lang))}</button>
@@ -580,13 +587,13 @@ class MarkdownWebApp {
         <button type="button" class="tb-btn" data-act="find" title="Find & Replace (⌘F)">${ICONS.search}</button>
         <button type="button" class="tb-btn" data-act="command-palette" title="${escapeHTML(t('commands', lang))} (⇧⌘P)">${ICONS.command}<span>${escapeHTML(t('commands', lang))}</span></button>
         <button type="button" class="tb-btn tb-btn-gemini" data-act="gemini" title="${escapeHTML(t('geminiTitle', lang))} (⇧⌘G)">${ICONS.sparkle}<span>Gemini AI</span></button>
-        <button type="button" class="tb-btn" data-act="export-menu" title="${escapeHTML(t('export', lang))} (⌥⌘E)">${ICONS.export}<span>${escapeHTML(t('export', lang))}</span></button>
+        <button type="button" class="tb-btn tb-btn-keep-label" data-act="export-menu" title="${escapeHTML(t('export', lang))} (⌥⌘E)">${ICONS.export}<span>${escapeHTML(t('export', lang))}</span></button>
         <div class="segmented" role="group" aria-label="Pane mode">
           <button type="button" data-pane="${PANE_MODE.SPLIT}" class="${this.settings.editorPaneMode === PANE_MODE.SPLIT ? 'active' : ''}" title="${escapeHTML(t('split', lang))}" aria-label="${escapeHTML(t('split', lang))}">${ICONS.split}</button>
           <button type="button" data-pane="${PANE_MODE.EDITOR}" class="${this.settings.editorPaneMode === PANE_MODE.EDITOR ? 'active' : ''}" title="${escapeHTML(t('editor', lang))}" aria-label="${escapeHTML(t('editor', lang))}">${ICONS.edit}</button>
           <button type="button" data-pane="${PANE_MODE.PREVIEW}" class="${this.settings.editorPaneMode === PANE_MODE.PREVIEW ? 'active' : ''}" title="${escapeHTML(t('preview', lang))}" aria-label="${escapeHTML(t('preview', lang))}">${ICONS.eye}</button>
         </div>
-        <button type="button" class="tb-btn" data-act="switch-simple" title="${escapeHTML(t('simpleMode', lang))}">${ICONS.split}<span>${escapeHTML(t('simpleMode', lang))}</span></button>
+        <button type="button" class="tb-btn tb-btn-mode tb-btn-keep-label" data-act="switch-simple" title="${escapeHTML(t('simpleMode', lang))}">${ICONS.split}<span>${escapeHTML(t('simpleMode', lang))}</span></button>
         <button type="button" class="tb-btn" data-act="settings" title="${escapeHTML(t('settings', lang))} (⌘,)">${ICONS.settings}</button>
       </div>
       <div class="ribbon-groups">${groupsHTML}</div>
@@ -609,6 +616,11 @@ class MarkdownWebApp {
     el.querySelectorAll('[data-pane]').forEach((b) =>
       b.addEventListener('click', () => this.updateSettings({ editorPaneMode: b.dataset.pane }))
     );
+    el.querySelector('[data-act="toggle-ws-sidebar"]')?.addEventListener('click', () => {
+      this.showsWorkspaceSidebar = !this.showsWorkspaceSidebar;
+      this.applyAppearanceAndLayout();
+      this.renderFunctionalRibbon();
+    });
     el.querySelector('[data-act="find"]')?.addEventListener('click', () => this.editor.openFindBar());
     el.querySelector('[data-act="command-palette"]')?.addEventListener('click', () => this.openPalette('commands'));
     el.querySelector('[data-act="gemini"]')?.addEventListener('click', () => this.openGemini());
@@ -887,15 +899,24 @@ class MarkdownWebApp {
     const preset = THEME_PRESETS.find((p) => p.id === this.settings.themePresetID);
     const presetName = preset ? preset.title[lang === 'en' ? 'en' : 'zh-Hans'] : '';
 
+    const isFunctional = this.settings.interfaceStyle === INTERFACE_STYLE.FUNCTIONAL;
+
     this.els.statusBar.innerHTML = `
       <span>${escapeHTML(t('statusPosition', lang, st.line, st.column))}</span>
       ${st.selectedLength > 0 ? `<span>${escapeHTML(t('statusSelected', lang, st.selectedLength))}</span>` : ''}
       <span>· ${escapeHTML(activeFile?.name || t('untitledDocument', lang))}</span>
       <span class="spacer"></span>
+      <button type="button" class="status-pill-btn" data-st-mode>${escapeHTML(isFunctional ? t('functionalMode', lang) : t('simpleMode', lang))}</button>
       <button type="button" class="status-pill-btn" data-st-theme>${escapeHTML(presetName)}</button>
       <button type="button" class="status-pill-btn" data-st-lang>${lang === 'en' ? 'EN' : '中文'}</button>
       <span>${escapeHTML(t('statusStats', lang, stats.words, stats.characters, stats.readingMinutes))}</span>
     `;
+
+    this.els.statusBar.querySelector('[data-st-mode]')?.addEventListener('click', () =>
+      this.updateSettings({
+        interfaceStyle: isFunctional ? INTERFACE_STYLE.SIMPLE : INTERFACE_STYLE.FUNCTIONAL,
+      })
+    );
 
     this.els.statusBar.querySelector('[data-st-theme]')?.addEventListener('click', (e) =>
       this.showThemeMenu(e.currentTarget)
