@@ -30,7 +30,9 @@ import {
   openGeminiAssistantModal,
   openSettingsModal,
   openTableEditorModal,
+  openTxtImportModal,
 } from './modals.js';
+import { isTxtFilename, readTxtFile } from './txt-converter.js';
 
 const STORAGE_KEY_SETTINGS = 'markdown_md_web_settings_v1';
 
@@ -61,6 +63,7 @@ const ICONS = {
   edit: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.8 3.6l2.6 2.6-8.4 8.4-3.3.7.7-3.3 8.4-8.4z"/></svg>`,
   eye: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5z"/><circle cx="10" cy="10" r="2"/></svg>`,
   workspace: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.5 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9z"/></svg>`,
+  importTxt: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M5.5 3h6l3.5 3.5V16a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 16V4.5A1.5 1.5 0 0 1 5.5 3z"/><path d="M11.5 3v3.5H15"/><path d="M10 14.2V9.5m0 0-2 2m2-2 2 2"/></svg>`,
   search: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.2"/><line x1="13" y1="13" x2="17" y2="17"/></svg>`,
 };
 
@@ -104,6 +107,7 @@ class MarkdownWebApp {
       lightboxRoot: document.getElementById('lightbox-root'),
       toastRoot: document.getElementById('toast-root'),
       hiddenFileInput: document.getElementById('hidden-md-file-input'),
+      hiddenTxtFileInput: document.getElementById('hidden-txt-file-input'),
     };
 
     this.editor = new MarkdownEditorController(
@@ -129,11 +133,7 @@ class MarkdownWebApp {
           return saved;
         },
         onDropMarkdownFiles: async (files) => {
-          const imported = await this.workspace.importFileObjects(files);
-          if (imported.length) {
-            this.loadActiveDocumentIntoEditor(true);
-            this.renderAllChrome();
-          }
+          await this.handleIncomingFiles(files);
         },
       }
     );
@@ -392,6 +392,7 @@ class MarkdownWebApp {
       <button type="button" class="tb-btn" data-act="find" title="Find & Replace (⌘F)">${ICONS.search}</button>
       <span class="tb-sep"></span>
       <button type="button" class="tb-btn" data-act="command-palette" title="${escapeHTML(t('commands', lang))} (⇧⌘P)">${ICONS.command}<span>${escapeHTML(t('commands', lang))}</span></button>
+      <button type="button" class="tb-btn" data-act="import-txt" title="${escapeHTML(t('importTxtAction', lang))} (⌥⌘I)">${ICONS.importTxt}<span>${escapeHTML(t('importTxt', lang))}</span></button>
       <button type="button" class="tb-btn tb-btn-gemini" data-act="gemini" title="${escapeHTML(t('geminiTitle', lang))} (⇧⌘G)">${ICONS.sparkle}<span>Gemini</span></button>
 
       <div class="spacer"></div>
@@ -428,6 +429,7 @@ class MarkdownWebApp {
     });
     el.querySelector('[data-act="find"]')?.addEventListener('click', () => this.editor.openFindBar());
     el.querySelector('[data-act="command-palette"]')?.addEventListener('click', () => this.openPalette('commands'));
+    el.querySelector('[data-act="import-txt"]')?.addEventListener('click', () => this.triggerTxtImport());
     el.querySelector('[data-act="gemini"]')?.addEventListener('click', () => this.openGemini());
     el.querySelector('[data-act="switch-functional"]')?.addEventListener('click', () =>
       this.updateSettings({ interfaceStyle: INTERFACE_STYLE.FUNCTIONAL })
@@ -586,6 +588,7 @@ class MarkdownWebApp {
         <div class="spacer"></div>
         <button type="button" class="tb-btn" data-act="find" title="Find & Replace (⌘F)">${ICONS.search}</button>
         <button type="button" class="tb-btn" data-act="command-palette" title="${escapeHTML(t('commands', lang))} (⇧⌘P)">${ICONS.command}<span>${escapeHTML(t('commands', lang))}</span></button>
+        <button type="button" class="tb-btn" data-act="import-txt" title="${escapeHTML(t('importTxtAction', lang))} (⌥⌘I)">${ICONS.importTxt}<span>${escapeHTML(t('importTxt', lang))}</span></button>
         <button type="button" class="tb-btn tb-btn-gemini" data-act="gemini" title="${escapeHTML(t('geminiTitle', lang))} (⇧⌘G)">${ICONS.sparkle}<span>Gemini AI</span></button>
         <button type="button" class="tb-btn tb-btn-keep-label" data-act="export-menu" title="${escapeHTML(t('export', lang))} (⌥⌘E)">${ICONS.export}<span>${escapeHTML(t('export', lang))}</span></button>
         <div class="segmented" role="group" aria-label="Pane mode">
@@ -623,6 +626,7 @@ class MarkdownWebApp {
     });
     el.querySelector('[data-act="find"]')?.addEventListener('click', () => this.editor.openFindBar());
     el.querySelector('[data-act="command-palette"]')?.addEventListener('click', () => this.openPalette('commands'));
+    el.querySelector('[data-act="import-txt"]')?.addEventListener('click', () => this.triggerTxtImport());
     el.querySelector('[data-act="gemini"]')?.addEventListener('click', () => this.openGemini());
     el.querySelector('[data-act="table-editor"]')?.addEventListener('click', () => this.openTableEditor());
     el.querySelector('[data-act="format-table"]')?.addEventListener('click', () => this.formatCurrentTable());
@@ -954,7 +958,10 @@ class MarkdownWebApp {
             )
             .join('')}
         </div>
-        <button type="button" class="btn-link" data-dismiss-welcome>${escapeHTML(t('blankDocument', lang))}</button>
+        <div class="welcome-footer-actions">
+          <button type="button" class="btn" data-welcome-import-txt>${escapeHTML(t('importTxtAction', lang))}</button>
+          <button type="button" class="btn-link" data-dismiss-welcome>${escapeHTML(t('blankDocument', lang))}</button>
+        </div>
       </div>
     `;
 
@@ -968,6 +975,10 @@ class MarkdownWebApp {
         this.handleEditorTextChange(content);
         this.els.editorTextarea.focus();
       });
+    });
+
+    this.els.welcomeOverlay.querySelector('[data-welcome-import-txt]')?.addEventListener('click', () => {
+      this.triggerTxtImport();
     });
 
     this.els.welcomeOverlay.querySelector('[data-dismiss-welcome]')?.addEventListener('click', () => {
@@ -1068,17 +1079,22 @@ class MarkdownWebApp {
 
   showNewDocumentMenu(anchor) {
     const lang = this.lang;
-    this.openPopoverMenu(
-      anchor,
-      DOCUMENT_TEMPLATES.map((tpl) => ({
+    this.openPopoverMenu(anchor, [
+      ...DOCUMENT_TEMPLATES.map((tpl) => ({
         label: tpl.title(lang),
         action: async () => {
           const baseName = tpl.id === 'readme' ? 'README.md' : `${tpl.title(lang)}.md`;
           await this.workspace.createFile(baseName, tpl.content(lang));
           this.loadActiveDocumentIntoEditor(true);
         },
-      }))
-    );
+      })),
+      { divider: true },
+      {
+        label: t('importTxtAction', lang),
+        shortcut: '⌥⌘I',
+        action: () => this.triggerTxtImport(),
+      },
+    ]);
   }
 
   // =========================================================================
@@ -1123,6 +1139,18 @@ class MarkdownWebApp {
     }
 
     items.push(
+      {
+        id: 'file-import-txt',
+        title: t('importTxtAction', lang),
+        subtitle: isEn
+          ? 'Convert a plain text (.txt) file offline and open as Markdown'
+          : '纯离线将 .txt 转换为 Markdown 文档并打开',
+        category: 'file',
+        glyph: '⇪',
+        shortcut: '⌥⌘I',
+        keywords: 'txt text import convert markdown 文本 导入 转换',
+        action: () => this.triggerTxtImport(),
+      },
       {
         id: 'ai-assistant',
         title: t('geminiTitle', lang),
@@ -1500,14 +1528,76 @@ class MarkdownWebApp {
 
   initHiddenFileImport() {
     this.els.hiddenFileInput.addEventListener('change', async (e) => {
-      const files = e.target.files;
-      if (files && files.length) {
-        await this.workspace.importFileObjects(files);
-        this.loadActiveDocumentIntoEditor(true);
-        this.renderAllChrome();
-      }
+      const files = Array.from(e.target.files || []);
       e.target.value = '';
+      if (files.length) {
+        await this.handleIncomingFiles(files);
+      }
     });
+
+    this.els.hiddenTxtFileInput?.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      if (files.length) {
+        await this.handleIncomingFiles(files);
+      }
+    });
+  }
+
+  triggerTxtImport() {
+    this.els.hiddenTxtFileInput?.click();
+  }
+
+  async handleIncomingFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    if (files.length === 1 && isTxtFilename(files[0].name)) {
+      const fileInfo = await readTxtFile(files[0]);
+      openTxtImportModal({
+        root: this.els.modalRoot,
+        fileInfo,
+        workspaceMode: this.workspace.mode,
+        localRootName: this.workspace.localRootName,
+        lang: this.lang,
+        onRepick: () => this.triggerTxtImport(),
+        onConfirm: async ({ filename, markdown, alsoDownload }) => {
+          const created = await this.workspace.createFile(filename, markdown);
+          this.loadActiveDocumentIntoEditor(true);
+          this.renderAllChrome();
+          if (alsoDownload) {
+            this.downloadMarkdownContent(created.name, markdown);
+          }
+          if (this.workspace.lastPersistFailed) {
+            this.showToast(t('toastStorageQuotaWarn', this.lang));
+          } else {
+            this.showToast(t('toastTxtConverted', this.lang, created.name));
+          }
+        },
+      });
+      return;
+    }
+
+    const imported = await this.workspace.importFileObjects(files);
+    if (imported.length) {
+      this.loadActiveDocumentIntoEditor(true);
+      this.renderAllChrome();
+      if (this.workspace.lastPersistFailed) {
+        this.showToast(t('toastStorageQuotaWarn', this.lang));
+      } else if (files.some((f) => isTxtFilename(f.name))) {
+        this.showToast(t('toastTxtConverted', this.lang, imported[imported.length - 1].name));
+      }
+    }
+  }
+
+  downloadMarkdownContent(filename, content) {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'Document.md';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   initGlobalShortcuts() {
@@ -1570,6 +1660,12 @@ class MarkdownWebApp {
         const mode =
           e.code === 'Digit1' ? PANE_MODE.SPLIT : e.code === 'Digit2' ? PANE_MODE.EDITOR : PANE_MODE.PREVIEW;
         this.updateSettings({ editorPaneMode: mode });
+        return;
+      }
+      // ⌥⌘I Import TXT to Markdown
+      if (e.altKey && key === 'i') {
+        e.preventDefault();
+        this.triggerTxtImport();
         return;
       }
       // ⌥⌘E Export HTML / ⌥⌘P Export PDF / ⌥⌘C Copy HTML

@@ -22,6 +22,11 @@ import {
 } from './table-utils.js';
 import { escapeHTML } from './renderer.js';
 import {
+  TXT_CONVERSION_MODE,
+  convertTxtToMarkdown,
+  normalizeMarkdownFilename,
+} from './txt-converter.js';
+import {
   GEMINI_TEXT_MODELS,
   GEMINI_IMAGE_MODELS,
   GEMINI_WRITING_ACTIONS,
@@ -1204,4 +1209,127 @@ export function openGeminiAssistantModal({
       }
     }
   }
+}
+
+// =========================================================================
+// 6. Offline TXT -> Markdown Import Modal
+// =========================================================================
+
+export function openTxtImportModal({
+  root,
+  fileInfo,
+  workspaceMode = 'virtual',
+  localRootName = '',
+  lang = APP_LANGUAGE.CHINESE,
+  onConfirm,
+  onRepick,
+}) {
+  const { backdrop, close } = createModalBackdrop(root, 'txt-import-modal');
+  let mode = TXT_CONVERSION_MODE.SMART;
+  let targetFilename = fileInfo.suggestedMarkdownName || normalizeMarkdownFilename(fileInfo.name);
+  let alsoDownload = false;
+
+  const modal = document.createElement('div');
+  modal.className = 'modal-panel modal-txt-import';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  backdrop.appendChild(modal);
+
+  const render = () => {
+    const converted = convertTxtToMarkdown(fileInfo.text, mode);
+    const stats = computeStatistics(converted);
+
+    modal.innerHTML = `
+      <div class="modal-header">
+        <div>
+          <h3>${escapeHTML(t('txtImportTitle', lang))}</h3>
+          <div class="txt-import-subtitle">${escapeHTML(t('txtImportOfflineNote', lang, fileInfo.name, fileInfo.encodingName))}</div>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-sm" data-txt-repick>${escapeHTML(t('txtChooseAnother', lang))}</button>
+          <button type="button" class="icon-close" data-close aria-label="Close">×</button>
+        </div>
+      </div>
+
+      <div class="modal-body txt-import-body">
+        <div class="txt-section">
+          <label class="txt-section-label">${escapeHTML(t('txtModeLabel', lang))}</label>
+          <div class="txt-mode-grid">
+            <button type="button" class="txt-mode-card${mode === TXT_CONVERSION_MODE.SMART ? ' active' : ''}" data-txt-mode="${TXT_CONVERSION_MODE.SMART}">
+              <span class="txt-mode-title">${escapeHTML(t('txtModeSmart', lang))}</span>
+              <span class="txt-mode-desc">${escapeHTML(t('txtModeSmartDesc', lang))}</span>
+            </button>
+            <button type="button" class="txt-mode-card${mode === TXT_CONVERSION_MODE.PLAIN ? ' active' : ''}" data-txt-mode="${TXT_CONVERSION_MODE.PLAIN}">
+              <span class="txt-mode-title">${escapeHTML(t('txtModePlain', lang))}</span>
+              <span class="txt-mode-desc">${escapeHTML(t('txtModePlainDesc', lang))}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="txt-section">
+          <div class="form-row">
+            <label for="txt-target-name">${escapeHTML(t('txtTargetFilename', lang))}</label>
+            <input type="text" id="txt-target-name" data-txt-filename value="${escapeHTML(targetFilename)}" autocomplete="off" spellcheck="false" />
+          </div>
+          ${
+            workspaceMode === 'local' && localRootName
+              ? `<div class="txt-hint">${escapeHTML(t('txtLocalDirHint', lang, localRootName))}</div>`
+              : `<label class="txt-check-row">
+                  <input type="checkbox" data-txt-download ${alsoDownload ? 'checked' : ''} />
+                  <span>${escapeHTML(t('txtAlsoDownload', lang))}</span>
+                </label>`
+          }
+        </div>
+
+        <div class="txt-section">
+          <div class="txt-preview-header">
+            <label class="txt-section-label">${escapeHTML(t('txtPreviewLabel', lang))}</label>
+            <span class="txt-preview-stats">${escapeHTML(t('txtPreviewStats', lang, stats.lines, stats.characters))}</span>
+          </div>
+          <pre class="txt-preview-box">${escapeHTML(converted || t('txtEmptyFile', lang))}</pre>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close>${escapeHTML(t('cancel', lang))}</button>
+        <button type="button" class="btn btn-primary" data-txt-confirm>${escapeHTML(t('txtConvertAndOpen', lang))}</button>
+      </div>
+    `;
+
+    modal.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+    modal.querySelector('[data-txt-repick]')?.addEventListener('click', () => {
+      close();
+      onRepick?.();
+    });
+    modal.querySelectorAll('[data-txt-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        mode = btn.dataset.txtMode;
+        render();
+      });
+    });
+
+    const nameInp = modal.querySelector('[data-txt-filename]');
+    nameInp?.addEventListener('input', () => {
+      targetFilename = nameInp.value;
+    });
+
+    const dlCheck = modal.querySelector('[data-txt-download]');
+    dlCheck?.addEventListener('change', () => {
+      alsoDownload = dlCheck.checked;
+    });
+
+    modal.querySelector('[data-txt-confirm]')?.addEventListener('click', async () => {
+      const safeFilename = normalizeMarkdownFilename(targetFilename);
+      const finalMarkdown = convertTxtToMarkdown(fileInfo.text, mode);
+      close();
+      await onConfirm?.({
+        filename: safeFilename,
+        markdown: finalMarkdown,
+        mode,
+        alsoDownload,
+      });
+    });
+  };
+
+  render();
 }

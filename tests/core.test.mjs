@@ -15,6 +15,14 @@ import {
 import { findTableAt, formatTableAt, formatTableModel, nextAlignment } from '../js/table-utils.js';
 import { sanitizeCustomCSS, DEFAULT_SETTINGS, THEME_PRESETS, isDarkHex } from '../js/themes.js';
 import { parseGeminiSSELine, buildWritingPrompt } from '../js/gemini.js';
+import {
+  TXT_CONVERSION_MODE,
+  normalizeMarkdownFilename,
+  decodeTxtBuffer,
+  convertTxtToMarkdown,
+  isTxtFilename,
+} from '../js/txt-converter.js';
+import { WorkspaceStore } from '../js/workspace.js';
 
 test('MarkdownRenderer: GFM tables, tasks, math, mermaid, footnotes, and wikilinks', () => {
   const md = `---
@@ -214,4 +222,76 @@ test('MarkdownRenderer: exact data-source-line after front matter, fenced code b
   assert.match(html, /<h2 data-source-line="13">After Code<\/h2>/);
   assert.match(html, /<div data-source-line="15" class="math math-display"/);
   assert.match(html, /<h3 data-source-line="20">After Math<\/h3>/);
+});
+
+test('TXT converter: filename suffix upgrade, encoding decoding, and offline smart/plain conversion', () => {
+  assert.equal(normalizeMarkdownFilename('notes.txt'), 'notes.md');
+  assert.equal(normalizeMarkdownFilename('report.v2.TXT'), 'report.v2.md');
+  assert.equal(normalizeMarkdownFilename('memo.text'), 'memo.md');
+  assert.equal(normalizeMarkdownFilename('Guide.markdown'), 'Guide.markdown');
+  assert.equal(normalizeMarkdownFilename('draft'), 'draft.md');
+  assert.equal(normalizeMarkdownFilename('.txt'), 'Untitled.md');
+  assert.equal(normalizeMarkdownFilename('   '), 'Untitled.md');
+  assert.equal(isTxtFilename('hello.TXT'), true);
+  assert.equal(isTxtFilename('hello.md'), false);
+
+  // UTF-8 BOM decoding
+  const bomBytes = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('你好世界')]);
+  const decodedBom = decodeTxtBuffer(bomBytes);
+  assert.equal(decodedBom.text, '你好世界');
+  assert.equal(decodedBom.encodingName, 'UTF-8 (BOM)');
+
+  // GB18030 bytes for "中文" (0xD6 0xD0 0xCE 0xC4)
+  const gbBytes = new Uint8Array([0xd6, 0xd0, 0xce, 0xc4]);
+  const decodedGb = decodeTxtBuffer(gbBytes);
+  assert.equal(decodedGb.text, '中文');
+  assert.equal(decodedGb.encodingName, 'GB18030');
+
+  const sample = [
+    '项目周报',
+    '',
+    '第一章 背景说明',
+    '1.1 核心进展',
+    '• 完成离线转换器',
+    '1）支持中文编码',
+    '☐ 补充单元测试',
+    '✅ 验证双端构建',
+    '＞ 这是一段引用',
+    '访问 https://example.com/docs，以及代码 `https://ignore.me`。',
+    '--------',
+    '```',
+    '• 保持代码块内原样',
+    '```',
+  ].join('\r\n');
+
+  const smart = convertTxtToMarkdown(sample, TXT_CONVERSION_MODE.SMART);
+  assert.match(smart, /^# 项目周报\n/);
+  assert.match(smart, /## 第一章 背景说明/);
+  assert.match(smart, /### 1\.1 核心进展/);
+  assert.match(smart, /- 完成离线转换器/);
+  assert.match(smart, /1\. 支持中文编码/);
+  assert.match(smart, /- \[ \] 补充单元测试/);
+  assert.match(smart, /- \[x\] 验证双端构建/);
+  assert.match(smart, /> 这是一段引用/);
+  assert.match(smart, /<https:\/\/example\.com\/docs>，以及代码 `https:\/\/ignore\.me`。/);
+  assert.match(smart, /\n---\n/);
+  assert.match(smart, /• 保持代码块内原样/);
+
+  const plain = convertTxtToMarkdown('第一行\r\n第二行', TXT_CONVERSION_MODE.PLAIN);
+  assert.equal(plain, '第一行\n第二行\n');
+});
+
+test('WorkspaceStore: upgrades .txt suffixes cleanly on create and rename (no .txt.md)', async () => {
+  const ws = new WorkspaceStore();
+  const created = await ws.createFile('notes.txt', '# Notes\n');
+  assert.equal(created.name, 'notes.md');
+  assert.equal(created.path, 'notes.md');
+
+  const dup = await ws.createFile('notes.TXT', '# Notes 2\n');
+  assert.equal(dup.name, 'notes 2.md');
+
+  const renamed = await ws.renameFile(dup.id, 'meeting.txt');
+  assert.equal(renamed.ok, true);
+  assert.equal(renamed.file.name, 'meeting.md');
+  assert.equal(renamed.file.path, 'meeting.md');
 });

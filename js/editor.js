@@ -889,7 +889,7 @@ export class MarkdownEditorController {
     if (!files.length) return;
 
     const imageFiles = files.filter((f) => f.type.startsWith('image/'));
-    const mdFiles = files.filter((f) => /\.(md|markdown|mdown|mkd|mkdn)$/i.test(f.name));
+    const mdFiles = files.filter((f) => /\.(md|markdown|mdown|mkd|mkdn|txt|text)$/i.test(f.name));
 
     if (imageFiles.length > 0) {
       e.preventDefault();

@@ -1,5 +1,13 @@
 import { extractWikiLinks, normalizedLinkKey } from './markdown-utils.js';
 import { APP_LANGUAGE } from './i18n.js';
+import {
+  TXT_CONVERSION_MODE,
+  convertTxtToMarkdown,
+  isMarkdownFilename,
+  isTxtFilename,
+  normalizeMarkdownFilename,
+  readTxtFile,
+} from './txt-converter.js';
 
 const STORAGE_KEY_WORKSPACE = 'markdown_md_web_workspace_v1';
 const STORAGE_KEY_ASSETS = 'markdown_md_web_assets_v1';
@@ -204,7 +212,7 @@ export class WorkspaceStore {
   }
 
   persistVirtual() {
-    if (this.mode !== 'virtual') return;
+    if (this.mode !== 'virtual') return true;
     try {
       const payload = {
         files: this.files.map(({ id, name, path, content, updatedAt }) => ({
@@ -219,7 +227,12 @@ export class WorkspaceStore {
         activeFileId: this.activeFileId,
       };
       localStorage.setItem(STORAGE_KEY_WORKSPACE, JSON.stringify(payload));
-    } catch (_) {}
+      this.lastPersistFailed = false;
+      return true;
+    } catch (_) {
+      this.lastPersistFailed = true;
+      return false;
+    }
   }
 
   persistAssets() {
@@ -310,11 +323,7 @@ export class WorkspaceStore {
   }
 
   async createFile(name, content = '', folderPrefix = '') {
-    let cleanName = String(name || '').trim();
-    if (!cleanName) cleanName = 'Untitled.md';
-    if (!/\.(md|markdown|mdown|mkd|mkdn)$/i.test(cleanName)) {
-      cleanName += '.md';
-    }
+    const cleanName = normalizeMarkdownFilename(name);
 
     const prefix = folderPrefix ? folderPrefix.replace(/\/+$/, '') + '/' : '';
     let candidatePath = prefix + cleanName;
@@ -362,13 +371,11 @@ export class WorkspaceStore {
   async renameFile(id, newNameRaw) {
     const file = this.getFileById(id);
     if (!file) return { ok: false, error: 'notFound' };
-    let newName = String(newNameRaw || '').trim();
-    if (!newName || newName.includes('/') || newName.includes('\\')) {
+    const rawTrimmed = String(newNameRaw || '').trim();
+    if (!rawTrimmed || rawTrimmed.includes('/') || rawTrimmed.includes('\\')) {
       return { ok: false, error: 'invalidFilename' };
     }
-    if (!/\.(md|markdown|mdown|mkd|mkdn)$/i.test(newName)) {
-      newName += '.md';
-    }
+    const newName = normalizeMarkdownFilename(rawTrimmed);
     const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/') + 1) : '';
     const newPath = dir + newName;
     if (
@@ -441,14 +448,19 @@ export class WorkspaceStore {
     this.emit();
   }
 
-  async importFileObjects(fileList) {
+  async importFileObjects(fileList, { txtConversionMode = TXT_CONVERSION_MODE.SMART } = {}) {
     const imported = [];
     for (const f of Array.from(fileList || [])) {
-      const ext = (f.name.split('.').pop() || '').toLowerCase();
-      if (!MD_EXTENSIONS.has(ext) && ext !== 'txt') continue;
-      const content = await f.text();
-      const item = await this.createFile(f.name, content);
-      imported.push(item);
+      if (isTxtFilename(f.name)) {
+        const read = await readTxtFile(f);
+        const markdown = convertTxtToMarkdown(read.text, txtConversionMode);
+        const item = await this.createFile(read.suggestedMarkdownName, markdown);
+        imported.push(item);
+      } else if (isMarkdownFilename(f.name)) {
+        const content = await f.text();
+        const item = await this.createFile(f.name, content);
+        imported.push(item);
+      }
     }
     return imported;
   }

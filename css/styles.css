@@ -2298,6 +2298,127 @@ textarea {
   to { transform: rotate(360deg); }
 }
 
+/* Offline TXT Import Modal */
+.modal-txt-import {
+  max-width: 620px;
+}
+
+.txt-import-subtitle {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+
+.txt-import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.txt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.txt-section-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.txt-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.txt-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.txt-mode-card:hover {
+  border-color: var(--ui-accent);
+}
+
+.txt-mode-card.active {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface));
+}
+
+.txt-mode-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.txt-mode-desc {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ui-text-secondary);
+}
+
+.txt-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+
+.txt-hint {
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+
+.txt-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.txt-preview-stats {
+  font-size: 11.5px;
+  font-family: var(--ui-font-mono);
+  color: var(--ui-text-secondary);
+}
+
+.txt-preview-box {
+  margin: 0;
+  padding: 12px;
+  max-height: 220px;
+  min-height: 120px;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-input-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.welcome-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
 /* Responsive */
 @media (max-width: 1120px) {
   .compact-toolbar .tb-btn:not(.tb-btn-keep-label) span,
