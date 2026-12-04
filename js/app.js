@@ -427,8 +427,8 @@ class MarkdownWebApp {
     );
     el.querySelector('[data-act="focus-mode"]')?.addEventListener('click', () => this.enterFocusMode());
     el.querySelector('[data-act="front-matter"]')?.addEventListener('click', () => this.openFrontMatter());
-    el.querySelector('[data-act="export-menu"]')?.addEventListener('click', (e) =>
-      this.showExportMenu(e.currentTarget)
+    el.querySelectorAll('[data-act="export-menu"]').forEach((b) =>
+      b.addEventListener('click', (e) => this.showExportMenu(e.currentTarget))
     );
     el.querySelector('[data-act="settings"]')?.addEventListener('click', () => this.openSettings());
   }
@@ -570,9 +570,10 @@ class MarkdownWebApp {
           <button type="button" data-rtab="view" class="${this.ribbonTab === 'view' ? 'active' : ''}">${escapeHTML(t('view', lang))}</button>
         </div>
         <div class="spacer"></div>
-        <button type="button" class="tb-btn" data-act="find">${ICONS.search}</button>
-        <button type="button" class="tb-btn" data-act="command-palette">${ICONS.command}<span>${escapeHTML(t('commands', lang))}</span></button>
-        <button type="button" class="tb-btn tb-btn-gemini" data-act="gemini">${ICONS.sparkle}<span>Gemini AI</span></button>
+        <button type="button" class="tb-btn" data-act="find" title="Find & Replace (⌘F)">${ICONS.search}</button>
+        <button type="button" class="tb-btn" data-act="command-palette" title="${escapeHTML(t('commands', lang))} (⇧⌘P)">${ICONS.command}<span>${escapeHTML(t('commands', lang))}</span></button>
+        <button type="button" class="tb-btn tb-btn-gemini" data-act="gemini" title="${escapeHTML(t('geminiTitle', lang))} (⇧⌘G)">${ICONS.sparkle}<span>Gemini AI</span></button>
+        <button type="button" class="tb-btn" data-act="export-menu" title="${escapeHTML(t('export', lang))} (⌥⌘E)">${ICONS.export}<span>${escapeHTML(t('export', lang))}</span></button>
         <div class="segmented" role="group" aria-label="Pane mode">
           <button type="button" data-pane="${PANE_MODE.SPLIT}" class="${this.settings.editorPaneMode === PANE_MODE.SPLIT ? 'active' : ''}" title="${escapeHTML(t('split', lang))}" aria-label="${escapeHTML(t('split', lang))}">${ICONS.split}</button>
           <button type="button" data-pane="${PANE_MODE.EDITOR}" class="${this.settings.editorPaneMode === PANE_MODE.EDITOR ? 'active' : ''}" title="${escapeHTML(t('editor', lang))}" aria-label="${escapeHTML(t('editor', lang))}">${ICONS.edit}</button>
@@ -615,8 +616,8 @@ class MarkdownWebApp {
     el.querySelector('[data-act="theme-menu"]')?.addEventListener('click', (e) =>
       this.showThemeMenu(e.currentTarget)
     );
-    el.querySelector('[data-act="export-menu"]')?.addEventListener('click', (e) =>
-      this.showExportMenu(e.currentTarget)
+    el.querySelectorAll('[data-act="export-menu"]').forEach((b) =>
+      b.addEventListener('click', (e) => this.showExportMenu(e.currentTarget))
     );
     el.querySelectorAll('[data-act="settings"]').forEach((b) =>
       b.addEventListener('click', () => this.openSettings())
