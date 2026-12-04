@@ -1376,6 +1376,15 @@ textarea {
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-secondary);
   flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.status-bar > * {
+  flex-shrink: 0;
+}
+
+.status-bar > .spacer {
+  flex-shrink: 1;
 }
 
 .status-pill-btn {
