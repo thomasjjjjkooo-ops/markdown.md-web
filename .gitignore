@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+
+# Dependencies & logs
+node_modules/
+*.log
+*.tmp
+.env
+.env.*
